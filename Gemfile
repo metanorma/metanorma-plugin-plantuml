@@ -6,9 +6,7 @@ gemspec
 
 gem "benchmark"
 gem "canon"
-gem "metanorma", github: "metanorma/metanorma", branch: "main"
-gem "metanorma-plugin-lutaml", github: "metanorma/metanorma-plugin-lutaml"
-gem "metanorma-standoc", "~> 3.5.42"
+gem "metanorma", "~> 3.0.1"
 gem "octokit"
 gem "rake"
 gem "rspec"
