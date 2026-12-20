@@ -65,6 +65,13 @@ RSpec.describe Metanorma::Plugin::Plantuml::Wrapper do
     end
 
     context "when JAR version is available" do
+      before do
+        allow(Open3).to receive(:capture3).and_return(
+          ["PlantUML version #{Metanorma::Plugin::Plantuml::PLANTUML_JAR_VERSION} " \
+           "(unknown compile time)\n", "", double(success?: true)],
+        )
+      end
+
       it "gem version uses semantic versioning" do
         gem_version = Metanorma::Plugin::Plantuml::VERSION
         expect(gem_version).to match(/^\d+\.\d+\.\d+$/)
