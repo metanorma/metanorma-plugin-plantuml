@@ -74,21 +74,40 @@ RSpec.describe Metanorma::Plugin::Plantuml::Config do
 
   describe "Ractor support" do
     after do
-      Metanorma::Plugin::Plantuml.configuration = nil
+      Metanorma::Plugin::Plantuml::Context.current =
+        Metanorma::Plugin::Plantuml::Context.new
     end
 
-    it "answers the configured values in a non-main Ractor" do
+    it "runs with the Config handed to the Ractor" do
       Metanorma::Plugin::Plantuml.configure do |c|
         c.java_path = "/usr/bin/java"
         c.memory_limit = "2048m"
       end
+      config = Metanorma::Plugin::Plantuml.configuration
 
-      result = Ractor.new do
+      port = Ractor::Port.new
+      Ractor.new(port, config) do |p, handed|
+        Metanorma::Plugin::Plantuml::Context.current =
+          Metanorma::Plugin::Plantuml::Context.new(handed)
         c = Metanorma::Plugin::Plantuml.configuration
-        [c.java_path, c.memory_limit, c.temp_dir]
-      end.value
+        p.send([c.java_path, c.memory_limit, c.equal?(handed)])
+      end
 
-      expect(result).to eq(["/usr/bin/java", "2048m", nil])
+      expect(port.receive).to eq(["/usr/bin/java", "2048m", true])
+      # the main Ractor keeps its own Config
+      expect(Metanorma::Plugin::Plantuml.configuration.equal?(config))
+        .to be(true)
+    end
+
+    it "defaults the Config of a Ractor that was handed none" do
+      port = Ractor::Port.new
+      Ractor.new(port) do |p|
+        c = Metanorma::Plugin::Plantuml.configuration
+        p.send([c.is_a?(Metanorma::Plugin::Plantuml::Config),
+                Metanorma::Plugin::Plantuml::Context.current
+                  .configuration.equal?(c)])
+      end
+      expect(port.receive).to eq([true, true])
     end
   end
 end

@@ -3,46 +3,59 @@
 module Metanorma
   module Plugin
     module Plantuml
-      CONFIGURATION_SNAPSHOT = :metanorma_plantuml_configuration
+      # What PlantUML runs with in one Ractor: its Config. The caller
+      # creates one per Ractor and hands it the Config it wants there (a
+      # Ractor boundary copies it, so the worker owns its own); a Ractor
+      # without a bound Context gets the default Config.
+      #
+      #   # in the main Ractor
+      #   PlantUML.configure { |c| c.java_path = "/usr/bin/java" }
+      #   config = PlantUML.configuration
+      #
+      #   # per worker
+      #   Ractor.new(config) do |c|
+      #     PlantUML::Context.current = PlantUML::Context.new(c)
+      #     ...
+      #   end
+      class Context
+        CONTEXT_KEY = :__metanorma_plantuml_context__
 
-      class << self
-        def configuration=(config)
-          @configuration = config
-          publish_ractor_state!
+        attr_writer :configuration
+
+        def initialize(configuration = Config.new)
+          @configuration = configuration
+        end
+
+        # The Config of this Context; the default one when none is set.
+        def configuration
+          @configuration ||= Config.new
+        end
+
+        class << self
+          # The Context of the calling Ractor: the one bound with
+          # #current=, or a default one built on first use.
+          def current
+            Ractor.current[CONTEXT_KEY] ||= new
+          end
+
+          # Binds +context+ to the calling Ractor.
+          def current=(context)
+            Ractor.current[CONTEXT_KEY] = context
+          end
         end
       end
 
-      # Main Ractor: the configured Config. A worker Ractor gets its own copy
-      # built from the shareable snapshot published by #publish_ractor_state!
       def self.configuration
-        return @configuration ||= Config.new if Ractor.current == Ractor.main
+        Context.current.configuration
+      end
 
-        Ractor.current[CONFIGURATION_SNAPSHOT] ||=
-          config_from_snapshot(@configuration_snapshot)
+      def self.configuration=(config)
+        Context.current.configuration = config
       end
 
       def self.configure
         yield(configuration)
-        publish_ractor_state!
-      end
-
-      # Freeze the current configuration values into a shareable snapshot for
-      # worker Ractors. Call in the main Ractor before spawning workers.
-      def self.publish_ractor_state!
-        c = (@configuration ||= Config.new)
-        @configuration_snapshot = Ractor.make_shareable(
-          { java_path: c.java_path&.dup, memory_limit: c.memory_limit&.dup,
-            temp_dir: c.temp_dir&.dup }.freeze,
-        )
-      end
-
-      def self.config_from_snapshot(snap)
-        c = Config.new
-        snap or return c
-        c.java_path = snap[:java_path] if snap[:java_path]
-        c.memory_limit = snap[:memory_limit] if snap[:memory_limit]
-        c.temp_dir = snap[:temp_dir] if snap[:temp_dir]
-        c
+        configuration
       end
 
       autoload :PlantumlError,
