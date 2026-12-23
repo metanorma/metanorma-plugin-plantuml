@@ -71,4 +71,24 @@ RSpec.describe Metanorma::Plugin::Plantuml::Config do
         .to eq("/tmp/plantuml")
     end
   end
+
+  describe "Ractor support" do
+    after do
+      Metanorma::Plugin::Plantuml.configuration = nil
+    end
+
+    it "answers the configured values in a non-main Ractor" do
+      Metanorma::Plugin::Plantuml.configure do |c|
+        c.java_path = "/usr/bin/java"
+        c.memory_limit = "2048m"
+      end
+
+      result = Ractor.new do
+        c = Metanorma::Plugin::Plantuml.configuration
+        [c.java_path, c.memory_limit, c.temp_dir]
+      end.value
+
+      expect(result).to eq(["/usr/bin/java", "2048m", nil])
+    end
+  end
 end

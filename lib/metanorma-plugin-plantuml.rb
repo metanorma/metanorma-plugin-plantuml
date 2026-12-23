@@ -3,16 +3,46 @@
 module Metanorma
   module Plugin
     module Plantuml
+      CONFIGURATION_SNAPSHOT = :metanorma_plantuml_configuration
+
       class << self
-        attr_writer :configuration
+        def configuration=(config)
+          @configuration = config
+          publish_ractor_state!
+        end
       end
 
+      # Main Ractor: the configured Config. A worker Ractor gets its own copy
+      # built from the shareable snapshot published by #publish_ractor_state!
       def self.configuration
-        @configuration ||= Config.new
+        return @configuration ||= Config.new if Ractor.current == Ractor.main
+
+        Ractor.current[CONFIGURATION_SNAPSHOT] ||=
+          config_from_snapshot(@configuration_snapshot)
       end
 
       def self.configure
         yield(configuration)
+        publish_ractor_state!
+      end
+
+      # Freeze the current configuration values into a shareable snapshot for
+      # worker Ractors. Call in the main Ractor before spawning workers.
+      def self.publish_ractor_state!
+        c = (@configuration ||= Config.new)
+        @configuration_snapshot = Ractor.make_shareable(
+          { java_path: c.java_path&.dup, memory_limit: c.memory_limit&.dup,
+            temp_dir: c.temp_dir&.dup }.freeze,
+        )
+      end
+
+      def self.config_from_snapshot(snap)
+        c = Config.new
+        snap or return c
+        c.java_path = snap[:java_path] if snap[:java_path]
+        c.memory_limit = snap[:memory_limit] if snap[:memory_limit]
+        c.temp_dir = snap[:temp_dir] if snap[:temp_dir]
+        c
       end
 
       autoload :PlantumlError,
