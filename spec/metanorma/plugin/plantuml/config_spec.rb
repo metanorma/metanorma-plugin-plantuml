@@ -78,6 +78,12 @@ RSpec.describe Metanorma::Plugin::Plantuml::Config do
         Metanorma::Plugin::Plantuml::Context.new
     end
 
+    # Ractor::Port does not exist on Ruby 3.4. Ractor#value is present on
+    # 3.x and 4.x; fall back to #take where only that exists.
+    def ractor_value(ractor)
+      ractor.respond_to?(:value) ? ractor.value : ractor.take
+    end
+
     it "runs with the Config handed to the Ractor" do
       Metanorma::Plugin::Plantuml.configure do |c|
         c.java_path = "/usr/bin/java"
@@ -85,29 +91,28 @@ RSpec.describe Metanorma::Plugin::Plantuml::Config do
       end
       config = Metanorma::Plugin::Plantuml.configuration
 
-      port = Ractor::Port.new
-      Ractor.new(port, config) do |p, handed|
+      result = ractor_value(Ractor.new(config) do |handed|
         Metanorma::Plugin::Plantuml::Context.current =
           Metanorma::Plugin::Plantuml::Context.new(handed)
         c = Metanorma::Plugin::Plantuml.configuration
-        p.send([c.java_path, c.memory_limit, c.equal?(handed)])
-      end
+        [c.java_path, c.memory_limit, c.equal?(handed)]
+      end)
 
-      expect(port.receive).to eq(["/usr/bin/java", "2048m", true])
+      expect(result).to eq(["/usr/bin/java", "2048m", true])
       # the main Ractor keeps its own Config
       expect(Metanorma::Plugin::Plantuml.configuration.equal?(config))
         .to be(true)
     end
 
     it "defaults the Config of a Ractor that was handed none" do
-      port = Ractor::Port.new
-      Ractor.new(port) do |p|
+      result = ractor_value(Ractor.new do
         c = Metanorma::Plugin::Plantuml.configuration
-        p.send([c.is_a?(Metanorma::Plugin::Plantuml::Config),
-                Metanorma::Plugin::Plantuml::Context.current
-                  .configuration.equal?(c)])
-      end
-      expect(port.receive).to eq([true, true])
+        [c.is_a?(Metanorma::Plugin::Plantuml::Config),
+         Metanorma::Plugin::Plantuml::Context.current
+           .configuration.equal?(c)]
+      end)
+
+      expect(result).to eq([true, true])
     end
   end
 end
