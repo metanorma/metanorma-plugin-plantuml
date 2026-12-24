@@ -58,6 +58,43 @@ module Metanorma
         configuration
       end
 
+      # Loads every file this gem autoloads, in the calling Ractor.
+      #
+      # Run it in the main Ractor before starting workers. Otherwise the
+      # first worker to touch a constant runs the require itself, and that
+      # require is not Ractor-safe: Wrapper reads Gem::Specification, which
+      # is unreachable off the main Ractor. Asciidoctor evaluates extension
+      # groups when a document is activated, so the processor constants are
+      # resolved per document — that is, in the worker.
+      def self.resolve_autoloads!
+        constants.each do |name|
+          const_get(name) if autoload?(name)
+        end
+        nil
+      end
+
+      # Registers the plugin's Asciidoctor extensions.
+      #
+      # Call this instead of writing the `Asciidoctor::Extensions.register`
+      # block yourself. A block written at the top level has the main object
+      # as its self, which is not shareable, so the group it creates cannot
+      # be shared between Ractors — Metanorma::Compile::RactorSeal.seal!
+      # refuses it and worker Ractors never see the extension. The block
+      # below is defined in this module's body, so its self is the Module,
+      # which is shareable.
+      #
+      # Registration belongs to the main Ractor (Asciidoctor keeps the
+      # groups in a module ivar), and it loads the processors first so that
+      # no worker ever has to.
+      def self.register_extensions
+        resolve_autoloads!
+
+        Asciidoctor::Extensions.register do
+          block_macro Metanorma::Plugin::Plantuml::ImageBlockMacroProcessor
+          block Metanorma::Plugin::Plantuml::BlockProcessor
+        end
+      end
+
       autoload :PlantumlError,
                "metanorma/plugin/plantuml/plantuml_error"
       autoload :JarNotFoundError,

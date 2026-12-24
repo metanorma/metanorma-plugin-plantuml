@@ -10,10 +10,24 @@ module Metanorma
     module Plantuml
       class Wrapper
         PLANTUML_JAR_NAME = "plantuml.jar"
-        PLANTUML_JAR_PATH = File.join(
-          Gem::Specification.find_by_name("metanorma-plugin-plantuml").gem_dir,
-          "data", PLANTUML_JAR_NAME
-        )
+
+        # The bundled JAR, resolved once — in the Ractor that requires this
+        # file, before any worker starts — and frozen. File.join returns a
+        # fresh mutable String, which is not shareable: reading an unfrozen
+        # constant here raises Ractor::IsolationError in every worker that
+        # reaches PlantUML. Resolving it eagerly also keeps
+        # Gem::Specification, itself unreachable off the main Ractor, out of
+        # the worker path.
+        #
+        # nil when the gem specification cannot be found (a source tree that
+        # was never installed); #available? and #ensure_jar_available! then
+        # report a missing JAR.
+        PLANTUML_JAR_PATH = begin
+          spec = Gem::Specification.find_by_name("metanorma-plugin-plantuml")
+          File.join(spec.gem_dir, "data", PLANTUML_JAR_NAME).freeze
+        rescue Gem::Exception
+          nil
+        end
 
         SUPPORTED_FORMATS = %w[png svg pdf txt eps].freeze
         DEFAULT_FORMAT = "png"
@@ -77,7 +91,8 @@ module Metanorma
           def available?
             return false if ENV["PLANTUML_DISABLED"] == "true"
 
-            File.exist?(PLANTUML_JAR_PATH) && java_available?
+            !PLANTUML_JAR_PATH.nil? && File.exist?(PLANTUML_JAR_PATH) &&
+              java_available?
           end
 
           def jar_path
@@ -98,7 +113,7 @@ module Metanorma
           end
 
           def ensure_jar_available!
-            return if File.exist?(PLANTUML_JAR_PATH)
+            return if PLANTUML_JAR_PATH && File.exist?(PLANTUML_JAR_PATH)
 
             raise JarNotFoundError, PLANTUML_JAR_PATH
           end
@@ -132,9 +147,16 @@ module Metanorma
           end
 
           def generate_to_temp_file(content, format, options)
-            temp_dir = configuration.temp_dir || Dir.tmpdir
-            timestamp = Utils.generate_timestamp
-            output_file = File.join(temp_dir, "plantuml_#{timestamp}.#{format}")
+            root = configuration.temp_dir || Dir.tmpdir
+            FileUtils.mkdir_p(root)
+
+            # A directory per call rather than a per-millisecond filename:
+            # the temp root is shared by every Ractor of the process, so
+            # worker Ractors generating in parallel would otherwise write
+            # the same plantuml_<timestamp>.<format> path and clobber each
+            # other's output.
+            output_dir = Dir.mktmpdir("plantuml_", root)
+            output_file = File.join(output_dir, "plantuml.#{format}")
 
             generate_to_file(content, format, output_file, options)
           end

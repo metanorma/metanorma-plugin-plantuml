@@ -78,12 +78,6 @@ RSpec.describe Metanorma::Plugin::Plantuml::Config do
         Metanorma::Plugin::Plantuml::Context.new
     end
 
-    # Ractor::Port does not exist on Ruby 3.4. Ractor#value is present on
-    # 3.x and 4.x; fall back to #take where only that exists.
-    def ractor_value(ractor)
-      ractor.respond_to?(:value) ? ractor.value : ractor.take
-    end
-
     it "runs with the Config handed to the Ractor" do
       Metanorma::Plugin::Plantuml.configure do |c|
         c.java_path = "/usr/bin/java"
@@ -91,7 +85,7 @@ RSpec.describe Metanorma::Plugin::Plantuml::Config do
       end
       config = Metanorma::Plugin::Plantuml.configuration
 
-      result = ractor_value(Ractor.new(config) do |handed|
+      result = RactorPluginSmoke.resolve(Ractor.new(config) do |handed|
         Metanorma::Plugin::Plantuml::Context.current =
           Metanorma::Plugin::Plantuml::Context.new(handed)
         c = Metanorma::Plugin::Plantuml.configuration
@@ -105,7 +99,7 @@ RSpec.describe Metanorma::Plugin::Plantuml::Config do
     end
 
     it "defaults the Config of a Ractor that was handed none" do
-      result = ractor_value(Ractor.new do
+      result = RactorPluginSmoke.resolve(Ractor.new do
         c = Metanorma::Plugin::Plantuml.configuration
         [c.is_a?(Metanorma::Plugin::Plantuml::Config),
          Metanorma::Plugin::Plantuml::Context.current
