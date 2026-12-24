@@ -57,6 +57,40 @@ $ gem install metanorma-plugin-plantuml
 ----
 
 
+== Ractors
+
+The plugin runs inside worker Ractors: a Ractor that owns nothing but a
+frozen, shareable diagram can generate an image from it. Two entry points
+keep it that way.
+
+Register the extension through the plugin rather than by writing the
+`Asciidoctor::Extensions.register` block yourself:
+
+[source,ruby]
+----
+Metanorma::Plugin::Plantuml.register_extensions
+----
+
+That block is declared in the plugin's module body, so its `self` is the
+Module, which is shareable. A block written at the top level has the main
+object as its `self`; `Metanorma::Compile::RactorSeal.seal!` refuses to share
+the group it creates, and worker Ractors never see the extension.
+
+Registration also loads every file the plugin autoloads, so that no worker is
+ever the first to require one — `Wrapper` reads `Gem::Specification`, which is
+unreachable off the main Ractor. If the extension is registered some other
+way, call this in the main Ractor before starting workers:
+
+[source,ruby]
+----
+Metanorma::Plugin::Plantuml.resolve_autoloads!
+----
+
+Configuration is per Ractor: bind a `Metanorma::Plugin::Plantuml::Context`
+carrying the `Config` that Ractor should use. A Ractor without one gets the
+defaults.
+
+
 == Usage
 
 === General

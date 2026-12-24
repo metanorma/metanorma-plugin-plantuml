@@ -8,12 +8,14 @@ require "tempfile"
 require "fileutils"
 require "canon"
 
-# Register lutaml blocks as first preprocessors in line in order
-# to test properly with metanorma-standoc
-Asciidoctor::Extensions.register do
-  block_macro Metanorma::Plugin::Plantuml::ImageBlockMacroProcessor
-  block Metanorma::Plugin::Plantuml::BlockProcessor
-end
+# The Ractor smoke-test harness shared with the other metanorma-plugin-*
+# gems; see its own documentation for the pattern.
+require_relative "support/ractor_plugin_smoke"
+
+# Registers through the plugin so the extension group's self is shareable.
+# A top-level `Asciidoctor::Extensions.register do ... end` block has the
+# main object as its self, which RactorSeal.seal! refuses to share.
+Metanorma::Plugin::Plantuml.register_extensions
 
 RSpec.configure do |config|
   config.example_status_persistence_file_path = ".rspec_status"
