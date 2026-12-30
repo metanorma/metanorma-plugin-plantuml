@@ -122,3 +122,5 @@ module Metanorma
 end
 
 require "metanorma/plugin/plantuml/version"
+
+require_relative "metanorma/plugin/plantuml/model_hook"

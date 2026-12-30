@@ -1,0 +1,17 @@
+= PlantUML Model Document
+:docnumber: 123
+:copyright-year: 2026
+:copyright-holder: Acme
+:imagesdir: images
+:data-uri-image: false
+
+== Scope
+
+[plantuml,width=300,alt="Sequence diagram"]
+....
+@startuml
+Alice -> Bob: inline
+@enduml
+....
+
+plantuml_image::diagram.puml[width=200,alt="Macro diagram"]

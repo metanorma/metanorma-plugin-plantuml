@@ -34,17 +34,7 @@ module Metanorma
         private
 
         def parse_options(parent, _reader, attrs)
-          options = {}
-
-          options[:includedirs] = add_attrs_to_includedirs(
-            parent.document, attrs, parse_doc_includedirs(parent.document)
-          )
-
-          if attrs["layout"]
-            options[:layout] = attrs["layout"].strip.downcase
-          end
-
-          options
+          parse_block_options(parent.document, attrs)
         end
       end
     end

@@ -44,30 +44,8 @@ module Metanorma
           File.read(resolved_path, encoding: "UTF-8")
         end
 
-        def add_image_path_to_includedirs(document, image_path, includedirs)
-          docdir = document.attributes["docdir"]
-          includedirs << File.dirname(
-            document.path_resolver.system_path(image_path, docdir),
-          )
-          includedirs.compact.uniq
-        end
-
-        def parse_options(parent, target, attrs) # rubocop:disable Metrics/AbcSize,Metrics/MethodLength
-          options = {}
-
-          options[:includedirs] = parse_doc_includedirs(parent.document)
-          options[:includedirs] = add_attrs_to_includedirs(
-            parent.document, attrs, options[:includedirs]
-          )
-          options[:includedirs] = add_image_path_to_includedirs(
-            parent.document, target, options[:includedirs]
-          )
-
-          if attrs["layout"]
-            options[:layout] = attrs["layout"].strip.downcase
-          end
-
-          options
+        def parse_options(parent, target, attrs)
+          parse_image_macro_options(parent.document, target, attrs)
         end
       end
     end

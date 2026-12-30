@@ -2,11 +2,14 @@
 
 require "asciidoctor"
 require "asciidoctor/extensions"
+require_relative "directive_options"
 
 module Metanorma
   module Plugin
     module Plantuml
       module BlockProcessorBase
+        include DirectiveOptions
+
         def abort(parent, text, attrs, msg)
           warn msg
           attrs["language"] = "plantuml"
@@ -18,58 +21,6 @@ module Metanorma
         end
 
         private
-
-        def parse_doc_includedirs(document)
-          docdir = document.attributes["docdir"]
-          includedirs = document.attr("plantuml-includedirs")&.split(";") || []
-
-          includedirs.map! do |includedir|
-            if Pathname.new(includedir).relative?
-              Pathname.new(docdir).join(includedir).to_s
-            else
-              includedir
-            end
-          end
-
-          includedirs.compact.uniq
-        end
-
-        def parse_formats(attrs, document) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity, Metrics/AbcSize, Metrics/MethodLength
-          if attrs["formats"]
-            formats = attrs["formats"].split(",").map(&:strip).map(&:downcase)
-            return formats.select { |f| valid_format?(f) }
-          end
-
-          if attrs["format"]
-            format = attrs["format"].strip.downcase
-            return [format] if valid_format?(format)
-          end
-
-          default_format = document
-            .attr("plantuml-image-format")&.strip&.downcase ||
-            Wrapper::DEFAULT_FORMAT
-
-          [default_format]
-        end
-
-        def valid_format?(format)
-          Wrapper::SUPPORTED_FORMATS.include?(format)
-        end
-
-        def add_attrs_to_includedirs(document, attrs, includedirs)
-          docdir = document.attributes["docdir"]
-          attrs_includedirs = attrs["includedirs"]&.split(";") || []
-
-          attrs_includedirs.each do |attrs_includedir|
-            includedirs << if Pathname.new(attrs_includedir).relative?
-                             Pathname.new(docdir).join(attrs_includedir).to_s
-                           else
-                             attrs_includedir
-                           end
-          end
-
-          includedirs.compact.uniq
-        end
 
         def process_image_block(parent, source, attrs, formats, options) # rubocop:disable Metrics/MethodLength
           if formats.length == 1
