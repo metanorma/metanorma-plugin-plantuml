@@ -257,11 +257,21 @@ module Metanorma
           # or a bracket/quote that needs quoting.
           def attribute_value(value)
             text = value.to_s
-            if text.match?(/[,<>\[\]"]/) || text != text.strip
-              "\"#{text.gsub('"', '\"')}\""
+            if needs_quoting?(text)
+              "\"#{escape_attribute(text)}\""
             else
               text
             end
+          end
+
+          def needs_quoting?(text)
+            return true if text != text.strip
+
+            text.each_char.any? { |char| ",<>[]\"".include?(char) }
+          end
+
+          def escape_attribute(text)
+            text.gsub("\\") { "\\\\" }.gsub('"') { '\"' }
           end
         end
       end
