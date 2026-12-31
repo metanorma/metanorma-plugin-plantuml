@@ -7,7 +7,7 @@ module Metanorma
         # The document context the model front end exposes to the plugin's
         # source preprocessing: the document attributes declared in the source,
         # the document paths, and the path resolver surface the plugin's
-        # rendering code reads from an Asciidoctor document.
+        # rendering code reads from the document.
         #
         # One instance is kept per source parse in the source context's
         # attributes, so attribute entries and the document paths are shared
@@ -63,8 +63,8 @@ module Metanorma
           end
         end
 
-        # The legacy block/macro processors receive the Asciidoctor parent
-        # node, whose only surface the rendering code reads is #document.
+        # The parent object the rendering code receives; its only surface
+        # the rendering code reads is #document.
         class Parent
           attr_reader :document
 

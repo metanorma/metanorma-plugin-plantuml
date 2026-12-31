@@ -3,8 +3,8 @@
 begin
   require "ceradoc"
 rescue LoadError
-  # The gem also serves Asciidoctor-only hosts; the model hook registers when
-  # Ceradoc is available.
+  # Ceradoc is absent: the plugin's renderer and backend still load, and
+  # the model hook registers when Ceradoc is available.
   nil
 end
 

@@ -1,373 +1,243 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "tmpdir"
+require "metanorma"
+require "metanorma/document/builder"
+require "metanorma/document/builder/source"
 
-RSpec.describe Metanorma::Plugin::Plantuml do
-  def metanorma_convert(input)
-    result = Asciidoctor.convert(
-      input,
-      backend: :standoc, header_footer: true,
-      agree_to_terms: true, to_file: false, safe: :safe,
-      attributes: ["nodoc", "stem", "xrefstyle=short",
-                   "docfile=test.adoc",
-                   "output_dir="]
+# PlantUML `[plantuml]` blocks through the model front end: the plugin's
+# before_parse hook expands each block into an AsciiDoc image block
+# rendered by the bundled PlantUML backend, which the source builder
+# parses into CoreModel Image nodes.
+RSpec.describe "PlantUML blocks through the model front end" do
+  let(:dir) { Dir.mktmpdir("plantuml-block") }
+  let(:docfile) { File.join(dir, "doc.adoc") }
+  let(:fixtures) { File.expand_path("../../../fixtures/plantuml", __dir__) }
+
+  after { FileUtils.remove_entry(dir) }
+
+  before do
+    skip "PlantUML not available" unless
+      Metanorma::Plugin::Plantuml::Wrapper.available?
+  end
+
+  def parse(source)
+    Metanorma::Document::Builder::Source.parse(
+      source, format: :asciidoc, base_dir: dir, docfile: docfile,
+      resolve_includes: true,
     )
-    strip_guid(result)
   end
 
-  context "PlantUML integration tests" do
-    before do
-      # Skip all tests if PlantUML is not available
-      skip "PlantUML not available" unless Metanorma::Plugin::Plantuml::Wrapper.available?
-    end
-
-    context "Basic PlantUML processing" do
-      let(:input) do
-        <<~TEXT
-          #{ASCIIDOC_BLANK_HDR}
-          :imagesdir: spec/assets
-
-          [plantuml]
-          ....
-          @startuml
-          Alice -> Bob: Authentication Request
-          Bob --> Alice: Authentication Response
-          @enduml
-          ....
-        TEXT
-      end
-
-      it "correctly renders PlantUML diagrams" do
-        result = metanorma_convert(input)
-
-        expected = <<~XML
-          #{BLANK_HDR}
-          <sections>
-            <figure id="_">
-              <image src="../../_plantuml_images/_.png" filename="../../_plantuml_images/_.png" id="_" mimetype="image/png" height="auto" width="auto"/>
-            </figure>
-          </sections>
-          </metanorma>
-        XML
-
-        expect(strip_guid(result.gsub(%r{_plantuml_images/plantuml[^./]+\.},
-                                      "_plantuml_images/_.")))
-          .to be_xml_equivalent_to(expected)
-      end
-    end
-
-    context "Basic PlantUML processing with file in includedirs" do
-      let(:input) do
-        <<~TEXT
-          #{ASCIIDOC_BLANK_HDR}
-          :imagesdir: spec/assets
-
-          [plantuml,includedirs="spec/fixtures/plantuml/test_include_path"]
-          ....
-          @startuml
-          !include sequences-a.puml!1
-          @enduml
-          ....
-        TEXT
-      end
-
-      it "correctly renders PlantUML diagrams" do
-        result = metanorma_convert(input)
-
-        expected = <<~XML
-          #{BLANK_HDR}
-          <sections>
-            <figure id="_">
-              <image src="../../_plantuml_images/_.png" filename="../../_plantuml_images/_.png" id="_" mimetype="image/png" height="auto" width="auto"/>
-            </figure>
-          </sections>
-          </metanorma>
-        XML
-
-        expect(strip_guid(result.gsub(%r{_plantuml_images/plantuml[^./]+\.},
-                                      "_plantuml_images/_.")))
-          .to be_xml_equivalent_to(expected)
-      end
-    end
-
-    context "PlantUML with format specification" do
-      let(:input) do
-        <<~TEXT
-          #{ASCIIDOC_BLANK_HDR}
-          :imagesdir: spec/assets
-          :plantuml-image-format: svg
-
-          [plantuml]
-          ....
-          @startuml
-          Alice -> Bob: Authentication Request
-          Bob --> Alice: Authentication Response
-          @enduml
-          ....
-        TEXT
-      end
-
-      it "correctly renders SVG PlantUML diagrams" do
-        result = metanorma_convert(input)
-
-        expected = <<~XML
-          #{BLANK_HDR}
-          <sections>
-            <figure id="_">
-              <image src="../../_plantuml_images/_.svg" filename="../../_plantuml_images/_.svg" id="_" mimetype="image/svg+xml" height="auto" width="auto"/>
-            </figure>
-          </sections>
-          </metanorma>
-        XML
-
-        expect(strip_guid(result.gsub(%r{_plantuml_images/plantuml[^./]+\.},
-                                      "_plantuml_images/_.")))
-          .to be_xml_equivalent_to(expected)
-      end
-    end
-
-    context "PlantUML with imagesdir" do
-      let(:input) do
-        <<~TEXT
-          #{ASCIIDOC_BLANK_HDR}
-          :imagesdir: spec/assets
-          :data-uri-image: false
-
-          [plantuml]
-          ....
-          @startuml
-          Alice -> Bob: Authentication Request
-          Bob --> Alice: Authentication Response
-          @enduml
-          ....
-        TEXT
-      end
-
-      it "correctly renders PlantUML diagrams with imagesdir" do
-        result = metanorma_convert(input)
-
-        expected = <<~XML
-          #{BLANK_HDR}
-          <sections>
-            <figure id="_">
-              <image src="../../_plantuml_images/_.png" filename="../../_plantuml_images/_.png" id="_" mimetype="image/png" height="auto" width="auto"/>
-            </figure>
-          </sections>
-          </metanorma>
-        XML
-
-        expect(strip_guid(result.gsub(%r{plantuml[^./]+\.png}, "_.png")))
-          .to be_xml_equivalent_to(expected)
-      end
-    end
-
-    context "Multiple PlantUML diagrams" do
-      let(:input) do
-        <<~TEXT
-          #{ASCIIDOC_BLANK_HDR}
-          :imagesdir: spec/assets
-
-          [plantuml]
-          ....
-          @startuml
-          Alice -> Bob: First Request
-          @enduml
-          ....
-
-          [plantuml]
-          ....
-          @startuml
-          Charlie -> Dave: Second Request
-          @enduml
-          ....
-        TEXT
-      end
-
-      it "processes multiple diagrams correctly" do
-        result = metanorma_convert(input)
-
-        expected = <<~XML
-          #{BLANK_HDR}
-          <sections>
-            <figure id="_">
-              <image src="../../_plantuml_images/_.png" filename="../../_plantuml_images/_.png" id="_" mimetype="image/png" height="auto" width="auto"/>
-            </figure>
-            <figure id="_">
-              <image src="../../_plantuml_images/_.png" filename="../../_plantuml_images/_.png" id="_" mimetype="image/png" height="auto" width="auto"/>
-            </figure>
-          </sections>
-          </metanorma>
-        XML
-
-        expect(strip_guid(result.gsub(%r{_plantuml_images/plantuml[^./]+\.},
-                                      "_plantuml_images/_.")))
-          .to be_xml_equivalent_to(expected)
-      end
-    end
-
-    context "Multiple PlantUML diagrams with included files" do
-      let(:input) do
-        <<~TEXT
-          #{ASCIIDOC_BLANK_HDR}
-          :imagesdir: spec/assets
-          :plantuml-includedirs: spec/fixtures/plantuml
-
-          [plantuml]
-          ....
-          @startuml
-          !include sequences.puml!1
-          @enduml
-          ....
-
-          [plantuml]
-          ....
-          @startuml
-          !include components.puml!FRONTEND
-          !include components.puml!BACKEND
-
-          WebApp --> APIGateway
-          MobileApp --> APIGateway
-          APIGateway --> DB
-          @enduml
-          ....
-        TEXT
-      end
-
-      it "processes multiple diagrams correctly" do
-        result = metanorma_convert(input)
-
-        expected = <<~XML
-          #{BLANK_HDR}
-          <sections>
-            <figure id="_">
-              <image src="../../_plantuml_images/_.png" filename="../../_plantuml_images/_.png" id="_" mimetype="image/png" height="auto" width="auto"/>
-            </figure>
-            <figure id="_">
-              <image src="../../_plantuml_images/_.png" filename="../../_plantuml_images/_.png" id="_" mimetype="image/png" height="auto" width="auto"/>
-            </figure>
-          </sections>
-          </metanorma>
-        XML
-
-        expect(strip_guid(result.gsub(%r{_plantuml_images/plantuml[^./]+\.},
-                                      "_plantuml_images/_.")))
-          .to be_xml_equivalent_to(expected)
-      end
-    end
-
-    context "Non-simple UML with class relationships (issue #673)" do
-      let(:input) do
-        <<~TEXT
-          #{ASCIIDOC_BLANK_HDR}
-          :imagesdir: spec/assets
-
-          [plantuml]
-          ....
-          @startuml uml_Global
-
-          class Global {
-            Version: string
-          }
-
-          Global *-- Product1
-          Global *-- Product2
-          Global *-- Product3
-          @enduml
-          ....
-        TEXT
-      end
-
-      it "correctly renders UML diagrams with relationships using smetana layout engine" do
-        result = metanorma_convert(input)
-
-        expected = <<~XML
-          #{BLANK_HDR}
-          <sections>
-            <figure id="_">
-              <image src="../../_plantuml_images/uml_Global.png" filename="../../_plantuml_images/uml_Global.png" id="_" mimetype="image/png" height="auto" width="auto"/>
-            </figure>
-          </sections>
-          </metanorma>
-        XML
-
-        expect(strip_guid(result)).to be_xml_equivalent_to(expected)
-      end
-    end
+  def images(document)
+    collector = Ceradoc::Visitor::Collector.new(Ceradoc::CoreModel::Image)
+    document.accept(collector)
+    collector.items
   end
 
-  context "PlantUML error handling" do
-    context "PlantUML with mismatched delimiters" do
-      let(:input) do
-        <<~TEXT
-          #{ASCIIDOC_BLANK_HDR}
+  def source_blocks(document)
+    collector = Ceradoc::Visitor::Collector.new(
+      Ceradoc::CoreModel::SourceBlock,
+    )
+    document.accept(collector)
+    collector.items
+  end
 
-          [plantuml]
-          ....
-          @startuml
-          Alice -> Bob: Authentication Request
-          Bob --> Alice: Authentication Response
-          ....
-        TEXT
-      end
+  it "renders a diagram as a PNG image block" do
+    source = <<~ADOC
+      = Doc
+      :imagesdir: images
 
-      it "falls back to source code block with syntax errors" do
-        expect do
-          metanorma_convert(input)
-        end
-          .to output(/@startuml without matching @enduml in PlantUML!/)
-          .to_stderr
+      [plantuml]
+      ....
+      @startuml
+      Alice -> Bob: Authentication Request
+      Bob --> Alice: Authentication Response
+      @enduml
+      ....
+    ADOC
 
-        result = metanorma_convert(input)
+    document = parse(source)
+    rendered = images(document).first
 
-        expected = <<~XML
-                    #{BLANK_HDR}
-                    <sections>
-                      <sourcecode id="_" lang="plantuml"><body>@startuml
-          Alice -&gt; Bob: Authentication Request
-          Bob --&gt; Alice: Authentication Response</body></sourcecode>
-                    </sections>
-                    </metanorma>
-        XML
+    expect(rendered.src).to match(%r{\A\.\./_plantuml_images/.+\.png\z})
+    expect(Dir.glob(File.join(dir, "_plantuml_images", "*.png")).size).to eq(1)
+  end
 
-        expect(strip_guid(result)).to be_xml_equivalent_to(expected)
-      end
+  it "renders a diagram that includes a file from includedirs" do
+    includedirs = File.join(fixtures, "test_include_path")
+    source = <<~ADOC
+      = Doc
+      :imagesdir: images
+
+      [plantuml,includedirs="#{includedirs}"]
+      ....
+      @startuml
+      !include sequences-a.puml!1
+      @enduml
+      ....
+    ADOC
+
+    document = parse(source)
+    rendered = images(document).first
+
+    expect(rendered.src).to match(%r{\A\.\./_plantuml_images/.+\.png\z})
+    expect(Dir.glob(File.join(dir, "_plantuml_images", "*.png")).size).to eq(1)
+  end
+
+  it "renders SVG when the document sets plantuml-image-format" do
+    source = <<~ADOC
+      = Doc
+      :imagesdir: images
+      :plantuml-image-format: svg
+
+      [plantuml]
+      ....
+      @startuml
+      Alice -> Bob: Authentication Request
+      Bob --> Alice: Authentication Response
+      @enduml
+      ....
+    ADOC
+
+    document = parse(source)
+    rendered = images(document).first
+
+    expect(rendered.src).to match(%r{\A\.\./_plantuml_images/.+\.svg\z})
+    expect(Dir.glob(File.join(dir, "_plantuml_images", "*.svg")).size).to eq(1)
+  end
+
+  it "renders every block of a document with multiple diagrams" do
+    source = <<~ADOC
+      = Doc
+      :imagesdir: images
+
+      [plantuml]
+      ....
+      @startuml
+      Alice -> Bob: First Request
+      @enduml
+      ....
+
+      [plantuml]
+      ....
+      @startuml
+      Charlie -> Dave: Second Request
+      @enduml
+      ....
+    ADOC
+
+    document = parse(source)
+
+    expect(images(document).size).to eq(2)
+    expect(Dir.glob(File.join(dir, "_plantuml_images", "*.png")).size).to eq(2)
+  end
+
+  it "renders multiple diagrams that include files" do
+    source = <<~ADOC
+      = Doc
+      :imagesdir: images
+      :plantuml-includedirs: #{fixtures}
+
+      [plantuml]
+      ....
+      @startuml
+      !include sequences.puml!1
+      @enduml
+      ....
+
+      [plantuml]
+      ....
+      @startuml
+      !include components.puml!FRONTEND
+      !include components.puml!BACKEND
+
+      WebApp --> APIGateway
+      MobileApp --> APIGateway
+      APIGateway --> DB
+      @enduml
+      ....
+    ADOC
+
+    document = parse(source)
+
+    expect(images(document).size).to eq(2)
+    expect(Dir.glob(File.join(dir, "_plantuml_images", "*.png")).size).to eq(2)
+  end
+
+  it "names the image after a named diagram (issue #673)" do
+    source = <<~ADOC
+      = Doc
+      :imagesdir: images
+
+      [plantuml]
+      ....
+      @startuml uml_Global
+
+      class Global {
+        Version: string
+      }
+
+      Global *-- Product1
+      Global *-- Product2
+      Global *-- Product3
+      @enduml
+      ....
+    ADOC
+
+    document = parse(source)
+    rendered = images(document).first
+
+    expect(rendered.src).to match(%r{\A\.\./_plantuml_images/uml_Global\.png\z})
+    expect(File.exist?(File.join(dir, "_plantuml_images",
+                                 "uml_Global.png"))).to be(true)
+  end
+
+  describe "error handling" do
+    it "falls back to a plantuml listing on mismatched delimiters" do
+      source = <<~ADOC
+        = Doc
+
+        [plantuml]
+        ....
+        @startuml
+        Alice -> Bob: Authentication Request
+        Bob --> Alice: Authentication Response
+        ....
+      ADOC
+
+      document = nil
+      expect { document = parse(source) }
+        .to output(/@startuml without matching @enduml in PlantUML!/)
+        .to_stderr
+
+      block = source_blocks(document).first
+      expect(block.language).to eq("plantuml")
+      expect(block.content).to include("@startuml")
+      expect(block.content).to include("Alice -> Bob: Authentication Request")
     end
 
-    context "when PlantUML wrapper is unavailable" do
-      let(:input) do
-        <<~TEXT
-          #{ASCIIDOC_BLANK_HDR}
+    it "falls back to a plantuml listing when PlantUML is disabled" do
+      source = <<~ADOC
+        = Doc
+        :plantuml-disabled:
 
-          [plantuml]
-          ....
-          @startuml
-          Alice -> Bob: Authentication Request
-          Bob --> Alice: Authentication Response
-          @enduml
-          ....
-        TEXT
-      end
+        [plantuml]
+        ....
+        @startuml
+        Alice -> Bob: Authentication Request
+        Bob --> Alice: Authentication Response
+        @enduml
+        ....
+      ADOC
 
-      it "falls back to source code block when PlantUML is disabled" do
-        # Use document attribute to disable PlantUML processing
-        input_with_disabled = input.sub(":no-isobib:",
-                                        ":no-isobib:\n:plantuml-disabled:")
+      document = nil
+      expect { document = parse(source) }
+        .to output(/PlantUML processing disabled/).to_stderr
 
-        result = metanorma_convert(input_with_disabled)
-
-        expected = <<~XML
-                    #{BLANK_HDR}
-                    <sections>
-                      <sourcecode id="_" lang="plantuml"><body>@startuml
-          Alice -&gt; Bob: Authentication Request
-          Bob --&gt; Alice: Authentication Response
-          @enduml</body></sourcecode>
-                    </sections>
-                    </metanorma>
-        XML
-
-        expect(strip_guid(result)).to be_xml_equivalent_to(expected)
-      end
+      block = source_blocks(document).first
+      expect(block.language).to eq("plantuml")
+      expect(block.content).to include("@startuml")
     end
   end
 end

@@ -5,9 +5,8 @@ require "pathname"
 module Metanorma
   module Plugin
     module Plantuml
-      # Option resolution shared by the Asciidoctor block/macro processors and
-      # the Ceradoc model front end. No Asciidoctor types are referenced here,
-      # so the model front end can include it without loading Asciidoctor.
+      # Option resolution for the Ceradoc model front end. No Asciidoctor
+      # types are referenced here.
       module DirectiveOptions
         private
 
