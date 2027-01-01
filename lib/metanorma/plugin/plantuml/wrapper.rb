@@ -4,12 +4,26 @@ require "open3"
 require "tempfile"
 require "fileutils"
 require "tmpdir"
+require "digest"
+require "pathname"
 
 module Metanorma
   module Plugin
     module Plantuml
       class Wrapper
         PLANTUML_JAR_NAME = "plantuml.jar"
+
+        # Rendered-image cache: the rendering is a pure function of the
+        # diagram source, format, layout, resolved !include contents and the
+        # bundled JAR, so repeated renders of the same diagram (the PDF
+        # Reference renders each diagram in the parse step and again in the
+        # compile step, and the same sections appear in several documents)
+        # copy the cached image instead of starting a JVM. The directory
+        # defaults to a per-user temp cache; METANORMA_PLANTUML_CACHE
+        # overrides it and 0/false/no/off disables caching.
+        CACHE_DIR_ENV = "METANORMA_PLANTUML_CACHE"
+        CACHE_DISABLED_VALUES = %w[0 false no off].freeze
+        JAVA_AVAILABILITY_KEY = :__metanorma_plantuml_java_available__
 
         # The bundled JAR, resolved once — in the Ractor that requires this
         # file, before any worker starts — and frozen. File.join returns a
@@ -124,8 +138,17 @@ module Metanorma
             raise JavaNotFoundError
           end
 
+          # Whether the configured java runs, memoized per Ractor and
+          # command: every render probes it, and each probe starts a JVM.
           def java_available?
             cmd = [configuration.java_path, "-version"]
+            memo = Ractor.current[JAVA_AVAILABILITY_KEY] ||= {}
+            return memo[cmd] if memo.key?(cmd)
+
+            memo[cmd] = probe_java_available(cmd)
+          end
+
+          def probe_java_available(cmd)
             _, _, status = Open3.capture3(*cmd)
             status.success?
           rescue StandardError
@@ -136,6 +159,12 @@ module Metanorma
             output_dir = File.dirname(output_file)
             FileUtils.mkdir_p(output_dir)
 
+            key = render_cache_key(content, format, options)
+            if key && (cached = cached_render(key, format))
+              FileUtils.cp(cached, output_file)
+              return { output_path: File.expand_path(output_file) }
+            end
+
             execute_plantuml(content, format, output_file, options)
 
             unless File.exist?(output_file)
@@ -143,7 +172,87 @@ module Metanorma
                     "Output file was not created: #{output_file}"
             end
 
+            store_render(key, format, output_file) if key
             { output_path: File.expand_path(output_file) }
+          end
+
+          def render_cache_dir
+            configured = ENV.fetch(CACHE_DIR_ENV, "").to_s.strip
+            return nil if CACHE_DISABLED_VALUES.include?(configured.downcase)
+
+            dir = configured.empty? ?
+              File.join(Dir.tmpdir, "metanorma-plantuml-cache") : configured
+            FileUtils.mkdir_p(dir)
+            File.writable?(dir) ? dir : nil
+          rescue StandardError
+            nil
+          end
+
+          def cached_render(key, format)
+            dir = render_cache_dir or return nil
+            path = File.join(dir, "#{key}.#{format.to_s.downcase}")
+            File.file?(path) ? path : nil
+          end
+
+          # The cache key of one render: the diagram source, format, layout,
+          # the resolved !include file contents and the JAR identity. nil
+          # when the render cannot be keyed safely (include files without
+          # an include directory, which execute_plantuml rejects anyway).
+          def render_cache_key(content, format, options)
+            include_sources = resolved_include_sources(options)
+            return nil if include_sources.nil?
+
+            jar = PLANTUML_JAR_PATH
+            stat = jar && File.stat(jar)
+            digest = Digest::SHA256.new
+            digest << jar.to_s << "\0" << stat.size.to_s << "\0" \
+                   << stat.mtime.to_i.to_s << "\0"
+            digest << configuration.java_path.to_s << "\0" \
+                   << configuration.jvm_options.join("\0") << "\0"
+            digest << format.to_s.downcase << "\0" \
+                   << (options[:layout] || "smetana").to_s << "\0"
+            digest << content.to_s
+            include_sources.each do |name, data|
+              digest << "\0" << name.to_s << "\0" << data
+            end
+            digest.hexdigest
+          rescue StandardError
+            nil
+          end
+
+          # [[relative name, contents], ...] of the !include files
+          # execute_plantuml will copy; nil when include files are declared
+          # without an include directory (execute_plantuml raises).
+          def resolved_include_sources(options)
+            files = Array(options[:include_files])
+            return [] if files.empty?
+
+            dirs = Array(options[:includedirs])
+            return nil if dirs.empty?
+
+            files.filter_map do |include_file|
+              dir = dirs.find do |candidate|
+                File.exist?(Pathname.new(candidate).join(include_file).to_s)
+              end
+              next unless dir
+
+              path = Pathname.new(dir).join(include_file).to_s
+              [include_file, File.binread(path)]
+            end
+          end
+
+          def store_render(key, format, output_file)
+            dir = render_cache_dir or return nil
+            path = File.join(dir, "#{key}.#{format.to_s.downcase}")
+            return path if File.file?(path)
+
+            temp = "#{path}.#{Process.pid}.#{Thread.current.object_id}.tmp"
+            FileUtils.cp(output_file, temp)
+            File.rename(temp, path)
+            path
+          rescue StandardError
+            File.delete(temp) if temp && File.exist?(temp)
+            nil
           end
 
           def generate_to_temp_file(content, format, options)
