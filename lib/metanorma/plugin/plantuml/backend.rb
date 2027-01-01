@@ -126,8 +126,7 @@ module Metanorma
 
             [
               path,
-              Pathname.new(path)
-                .relative_path_from(Pathname.new(sourcepath)).to_s,
+              relative_path(path, sourcepath),
             ]
           end
 
@@ -139,6 +138,24 @@ module Metanorma
           end
 
           private
+
+          # Pathname#relative_path_from reads Pathname::SAME_PATHS, a
+          # mutable constant that a worker Ractor cannot reach on Ruby 3.4
+          # (Ractor::IsolationError); the relative path is computed from the
+          # expanded path segments instead.
+          def relative_path(target, base)
+            target_parts = File.expand_path(target.to_s).split(File::SEPARATOR)
+            base_parts = File.expand_path(base.to_s).split(File::SEPARATOR)
+            return target.to_s if target_parts.first != base_parts.first
+
+            common = 0
+            common += 1 while common < target_parts.size &&
+              common < base_parts.size &&
+              target_parts[common] == base_parts[common]
+            parts = Array.new(base_parts.size - common, "..") +
+              target_parts[common, target_parts.size - common]
+            parts.empty? ? "." : File.join(*parts)
+          end
 
           def extract_diagram_type(source)
             match = source.match(/^@start(\w+)/i)

@@ -1,22 +1,13 @@
 # frozen_string_literal: true
 
-require "asciidoctor"
-require "asciidoctor/extensions"
+require "pathname"
 
 module Metanorma
   module Plugin
     module Plantuml
-      module BlockProcessorBase
-        def abort(parent, text, attrs, msg)
-          warn msg
-          attrs["language"] = "plantuml"
-          create_listing_block(
-            parent,
-            text,
-            attrs.reject { |k, _v| k.to_s.match?(/^\d+$/) },
-          )
-        end
-
+      # Option resolution for the Ceradoc model front end. No Asciidoctor
+      # types are referenced here.
+      module DirectiveOptions
         private
 
         def parse_doc_includedirs(document)
@@ -71,21 +62,43 @@ module Metanorma
           includedirs.compact.uniq
         end
 
-        def process_image_block(parent, source, attrs, formats, options) # rubocop:disable Metrics/MethodLength
-          if formats.length == 1
-            filename = Backend.generate_file(
-              parent, source, format_override: formats.first, options: options
-            )
-            through_attrs = Backend.generate_attrs(attrs)
-            through_attrs["target"] = filename
-          else
-            through_attrs = Backend
-              .generate_multiple_files(
-                parent, source, formats, attrs, options: options
-              )
-          end
+        def add_image_path_to_includedirs(document, image_path, includedirs)
+          docdir = document.attributes["docdir"]
+          includedirs << File.dirname(
+            document.path_resolver.system_path(image_path, docdir),
+          )
+          includedirs.compact.uniq
+        end
 
-          create_image_block parent, through_attrs
+        def layout_option(attrs)
+          attrs["layout"]&.strip&.downcase
+        end
+
+        # Options for a `[plantuml]` literal block.
+        def parse_block_options(document, attrs)
+          options = {
+            includedirs: add_attrs_to_includedirs(
+              document, attrs, parse_doc_includedirs(document)
+            ),
+          }
+          layout = layout_option(attrs)
+          options[:layout] = layout if layout
+          options
+        end
+
+        # Options for a `plantuml_image::file.puml[]` block macro.
+        def parse_image_macro_options(document, target, attrs)
+          options = {}
+          options[:includedirs] = parse_doc_includedirs(document)
+          options[:includedirs] = add_attrs_to_includedirs(
+            document, attrs, options[:includedirs]
+          )
+          options[:includedirs] = add_image_path_to_includedirs(
+            document, target, options[:includedirs]
+          )
+          layout = layout_option(attrs)
+          options[:layout] = layout if layout
+          options
         end
       end
     end
